@@ -19,6 +19,7 @@
 .. moduleauthor:: Patrick Kelley <patrickbarrettkelley@gmail.com> @patrickbkelley
 
 """
+
 import re
 
 from policyuniverse import logger

@@ -19,6 +19,7 @@
 .. moduleauthor:: Chris Partridge <chris@partridge.tech> @_tweedge
 
 """
+
 from policyuniverse import logger
 
 

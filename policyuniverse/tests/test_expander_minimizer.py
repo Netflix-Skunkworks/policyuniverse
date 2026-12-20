@@ -19,6 +19,7 @@
 .. moduleauthor::  Mike Grima <mgrima@netflix.com>
 
 """
+
 import copy
 import unittest
 

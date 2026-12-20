@@ -19,6 +19,7 @@
 .. moduleauthor::  Patrick Kelley <patrickbarrettkelley@gmail.com> @patrickbkelley
 
 """
+
 from collections import defaultdict
 
 from policyuniverse.common import ensure_array

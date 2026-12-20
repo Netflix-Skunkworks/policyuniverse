@@ -1,6 +1,7 @@
 """
 isort:skip_file
 """
+
 import json
 import os
 import logging
@@ -10,7 +11,6 @@ all_permissions = set()
 # autopep8: off
 from policyuniverse.action_categories import build_action_categories_from_service_data
 from policyuniverse.action import build_service_actions_from_service_data
-
 
 # Logging
 logger = logging.getLogger(__name__)

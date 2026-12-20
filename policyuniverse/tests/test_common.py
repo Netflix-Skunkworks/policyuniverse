@@ -19,6 +19,7 @@
 .. moduleauthor::  George Psarakis <giwrgos.psarakis@gmail.com>
 
 """
+
 import unittest
 from collections.abc import Sequence
 

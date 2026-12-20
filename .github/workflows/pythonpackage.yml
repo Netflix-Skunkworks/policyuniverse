@@ -12,12 +12,15 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       max-parallel: 5
+      # 3.7 - 3.10 are gone from the ubuntu-latest runner image or unsupported
+      # by the toolchain in .pre-commit-config.yaml. python_requires is
+      # deliberately wider than this: it is what we test, not what we support.
       matrix:
         python-version:
-          - "3.7"
-          - "3.8"
-          - "3.9"
-          - "3.10"
+          - "3.11"
+          - "3.12"
+          - "3.13"
+          - "3.14"
 
     steps:
     - uses: actions/checkout@v3
@@ -35,10 +38,11 @@ jobs:
         pre-commit run -a
     - name: Test with pytest/coverage
       run: |
-        pip install pytest pytest-cov coveralls==2.2.0
+        # coveralls 2.2.0 pinned coverage<6, which does not build on 3.12+.
+        pip install pytest pytest-cov coveralls
         pytest --cov
     - name: Upload coverage data to coveralls.io
-      if: success() && matrix.python-version == '3.7'
+      if: success() && matrix.python-version == '3.13'
       run: coveralls
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
