@@ -1,56 +1,85 @@
-class ServiceActionConditionKey:
-    """Stores a condition key that is associated with a ServiceAction."""
+"""Model for a single IAM permission."""
 
-    def __init__(self, body):
-        self.doc_page_rel = body["docPageRel"]
-        self.name = body["name"]
-        self.value_type = body["type"]
-        self.description = body["description"]
+# AWS used to hand the console a list of overlapping group names per action.
+# The Service Reference API instead publishes independent boolean properties.
+# `policyuniverse.action_categories` still documents and consumes the group
+# names, so rebuild them from the properties. Every combination AWS has ever
+# emitted is one of these five.
+ACTION_GROUPS = {
+    "Permissions": ["Permissions"],
+    "List": ["ListOnly", "ReadOnly", "ReadWrite"],
+    "Read": ["ReadOnly", "ReadWrite"],
+    "Tagging": ["ReadWrite", "Tagging"],
+    "Write": ["ReadWrite"],
+}
+
+
+def calculate_action_group(properties):
+    """Reduce the Service Reference access-level booleans to one category.
+
+    This is the same decision tree as
+    `policyuniverse.action_categories.translate_aws_action_groups`, expressed
+    against the properties AWS publishes today:
+
+    - ``IsPermissionManagement``: the action modifies permissions.
+    - ``IsList``: the action lists resources (a subcategory of read-only).
+    - ``IsWrite``: the action mutates. An action that is neither write nor
+      list is read-only.
+    - ``IsTaggingOnly``: the action's only mutation is to tags.
+    """
+    if properties.get("IsPermissionManagement"):
+        return "Permissions"
+    if properties.get("IsList"):
+        return "List"
+    if not properties.get("IsWrite"):
+        return "Read"
+    if properties.get("IsTaggingOnly"):
+        return "Tagging"
+    return "Write"
 
 
 class ServiceAction:
-    """Stores data on an AWS service permission
+    """Stores data on an AWS service permission.
 
     Args:
-        service (str): A python object representing an AWS service
-        body (dict): Contains data about one permission.
+        body (dict): one entry from a Service Reference document's ``Actions``.
+        docs (ServiceDocs): scraped documentation for the owning service, or
+            None when the scrape did not cover it.
+        legacy (dict): this action's entry in the currently shipped data.json,
+            or None when the action is new. Used to carry forward the two
+            documentation fields no public source publishes any more.
     """
 
-    def __init__(self, service, body):
-        self.service = service
-        self.description = self._get_description(body)
-        self.action_groups = self._get_action_groups(body)
-        self.api_doc = self._get_api_doc(body)
-        self.doc_page_rel = self._get_doc_page_rel(body)
-        self.doc_page = self._get_doc_page(body)
-        self.action_name = self._get_action_name(body)
-        self._condition_keys = self._get_condition_keys(body)
+    def __init__(self, body, docs=None, legacy=None):
+        legacy = legacy or {}
+        legacy_docs = legacy.get("docs", {})
 
-    @property
-    def condition_keys(self):
-        """Simplify access to condition keys."""
-        return sorted([k.name for k in self._condition_keys])
+        self.action_name = body["Name"]
+        self.condition_keys = sorted(body.get("ActionConditionKeys", []))
 
-    def calculate_action_groups(self):
-        """Convert AWS Action groups into something that makes more sense."""
-        if "Permissions" in self.action_groups:
-            return "Permissions"
-        if "ListOnly" in self.action_groups:
-            return "List"
-        if "ReadOnly" in self.action_groups:
-            return "Read"
-        if "Tagging" in self.action_groups:
-            return "Tagging"
-        if "ReadWrite" in self.action_groups:
-            return "Write"
-        return "Unknown"
+        properties = body.get("Annotations", {}).get("Properties", {})
+        self.calculated_action_group = calculate_action_group(properties)
+        self.action_groups = ACTION_GROUPS[self.calculated_action_group]
+
+        self.description = (
+            docs.action_description(self.action_name) if docs else ""
+        ) or legacy.get("description", "")
+        self.doc_page_rel = (
+            docs.action_doc_page_rel(self.action_name) if docs else ""
+        ) or legacy_docs.get("doc_page_rel", "")
+
+        # Neither the Service Reference API nor the published documentation
+        # exposes these. They were nearly always empty, so carry forward
+        # whatever we already shipped rather than dropping the keys.
+        self.api_doc = legacy_docs.get("api_doc", "")
+        self.doc_page = legacy_docs.get("doc_page", "")
 
     def toJSON(self):
         """Actually returns a dict."""
         return dict(
             description=self.description,
-            aws_action_groups=self.action_groups,
-            calculated_action_group=self.calculate_action_groups(),
+            aws_action_groups=list(self.action_groups),
+            calculated_action_group=self.calculated_action_group,
             docs=dict(
                 api_doc=self.api_doc,
                 doc_page_rel=self.doc_page_rel,
@@ -58,28 +87,3 @@ class ServiceAction:
             ),
             condition_keys=self.condition_keys,
         )
-
-    def _get_description(self, body):
-        return body["description"]
-
-    def _get_action_groups(self, body):
-        return body["actionGroups"]
-
-    def _get_api_doc(self, body):
-        return body["apiDoc"]
-
-    def _get_doc_page_rel(self, body):
-        return body["docPageRel"]
-
-    def _get_doc_page(self, body):
-        return body["docPage"]
-
-    def _get_action_name(self, body):
-        return body["id"]
-
-    def _get_condition_keys(self, body):
-        keys = list()
-        for key_body in body["contextKeys"]:
-            key = ServiceActionConditionKey(key_body)
-            keys.append(key)
-        return keys
