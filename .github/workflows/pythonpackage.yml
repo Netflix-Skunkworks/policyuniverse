@@ -12,12 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       max-parallel: 5
+      # 3.7 - 3.9 are gone from the ubuntu-latest runner image, and the
+      # toolchain pinned in .pre-commit-config.yaml does not build on 3.12+.
       matrix:
         python-version:
-          - "3.7"
-          - "3.8"
-          - "3.9"
           - "3.10"
+          - "3.11"
 
     steps:
     - uses: actions/checkout@v3
@@ -38,7 +38,7 @@ jobs:
         pip install pytest pytest-cov coveralls==2.2.0
         pytest --cov
     - name: Upload coverage data to coveralls.io
-      if: success() && matrix.python-version == '3.7'
+      if: success() && matrix.python-version == '3.11'
       run: coveralls
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

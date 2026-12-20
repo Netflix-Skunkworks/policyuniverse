@@ -19,6 +19,7 @@
 .. moduleauthor::  Mike Grima <mgrima@netflix.com>
 
 """
+
 import copy
 import unittest
 
@@ -100,6 +101,7 @@ AUTOSCALING_PERMISSIONS = sorted(
         "autoscaling:deletetags",
         "autoscaling:deletewarmpool",
         "autoscaling:describeaccountlimits",
+        "autoscaling:describeaccountsettings",
         "autoscaling:describeadjustmenttypes",
         "autoscaling:describeautoscalinggroups",
         "autoscaling:describeautoscalinginstances",
@@ -130,6 +132,8 @@ AUTOSCALING_PERMISSIONS = sorted(
         "autoscaling:executepolicy",
         "autoscaling:exitstandby",
         "autoscaling:getpredictivescalingforecast",
+        "autoscaling:launchinstances",
+        "autoscaling:putaccountsetting",
         "autoscaling:putlifecyclehook",
         "autoscaling:putnotificationconfiguration",
         "autoscaling:putscalingpolicy",

@@ -12,9 +12,9 @@
 
 This package provides classes to parse AWS IAM and Resource Policies.
 
-Additionally, this package can expand wildcards in AWS Policies using permissions obtained from the AWS Policy Generator.
+Additionally, this package can expand wildcards in AWS Policies using permissions obtained from the [AWS Service Reference API](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_service-reference.html) and the [AWS Service Authorization Reference](https://docs.aws.amazon.com/service-authorization/latest/reference/).
 
-See the [Service and Permissions data](policyuniverse/data.json).
+See the [Service and Permissions data](policyuniverse/data.json), and the [updater](updater/README.md) that keeps it current.
 
 _This package can also minify an AWS policy to help you stay under policy size limits. Avoid doing this if possible, as it creates ugly policies._ 💩
 

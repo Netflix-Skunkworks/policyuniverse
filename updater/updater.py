@@ -1,149 +1,108 @@
+"""Regenerate `policyuniverse/data.json` from public AWS sources.
+
+Actions, access levels and condition keys come from the AWS Service Reference
+API, which is public, unauthenticated and officially supported. Descriptions
+and documentation links come from a best-effort scrape of the Service
+Authorization Reference; when that scrape comes up short the previous
+`data.json` values are carried forward, so documentation changes cannot block
+a permissions update.
+"""
+
+import argparse
 import json
-import os
-import subprocess
-import tempfile
-import urllib.parse
-from collections import defaultdict
-from subprocess import CalledProcessError
+import logging
+import sys
 
-import requests
-from cloudaux.aws.sts import boto3_cached_conn
+import aws_docs_reference
+import aws_service_reference
 from service import Service
-from service_action import ServiceAction
 
-federation_base_url = "https://signin.aws.amazon.com/federation"
-account_number = os.environ["AWS_ACCOUNT_ID"]
-role_name = os.environ["AWS_ROLE_NAME"]
+OUTPUT_FILE = "output_formatted.json"
+
+# Refuse to write a file this far below what we already ship. AWS deprecates
+# services and retires actions, but never in bulk, so a large drop means a
+# source changed shape rather than a real removal.
+MIN_SERVICES = 400
+MAX_ACTION_LOSS_RATIO = 0.05
+
+logger = logging.getLogger(__name__)
 
 
-def _get_creds():
+def build_service_data(reference, documentation, deployed_data):
+    """Combine the two sources into the `data.json` structure.
+
+    Args:
+        reference (dict): prefix -> Service Reference document.
+        documentation (dict): prefix -> ServiceDocs (may be missing entries).
+        deployed_data (dict): the currently shipped data.json.
+
+    Returns:
+        dict: display name -> service body.
     """
-    Assumes into the target account and obtains Access Key, Secret Key, and Token
-    :return: URL-encoded dictionary containing Access Key, Secret Key, and Token
-    """
-    _, credentials = boto3_cached_conn(
-        "iam",
-        account_number=account_number,
-        assume_role=role_name,
-        return_credentials=True,
-    )
+    legacy_by_prefix = {body["prefix"]: body for body in deployed_data.values()}
 
-    # For local dev, comment out the line above
-    # and then put the data into this format:
-    # credentials = {
-    #     'AccessKeyId': '',
-    #     'SecretAccessKey': '',
-    #     'SessionToken': ''
-    # }
-
-    creds = json.dumps(
-        dict(
-            sessionId=credentials["AccessKeyId"],
-            sessionKey=credentials["SecretAccessKey"],
-            sessionToken=credentials["SessionToken"],
-        )
-    )
-
-    creds = urllib.parse.quote(creds, safe="")
-    return creds
-
-
-def _get_signin_token(creds):
-    """
-    Exchanges credentials dictionary for a signin token.
-    1) Creates URL using credentials dictionary.
-    2) Sends a GET request to that URL and parses the response looking for
-    a signin token.
-    :return: Signin Token
-    """
-    url = "{base}?Action=getSigninToken&Session={creds}"
-    url = url.format(base=federation_base_url, creds=creds)
-    return requests.get(url).json()["SigninToken"]
-
-
-def call_phantom(token, output_file):
-    """Shells out to phantomjs to login to the AWS console and gather data"""
-    path = os.path.dirname(__file__)
-    console_js = os.path.join(path, "awsconsole.js")
-
-    try:
-        # print("Calling Phantom!")
-        p = subprocess.Popen(
-            [
-                "/home/runner/work/policyuniverse/policyuniverse/phantomjs-2.1.1-linux-x86_64/bin/phantomjs",
-                console_js,
-                token,
-                output_file,
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
-        output, errs = p.communicate(timeout=120)
-        # print("Output: ", output)
-        if errs:
-            print("Errors: ", errs)
-    except subprocess.TimeoutExpired:
-        print("PhantomJS timed out")
-        return 1  # return code 1 for timeout
-    except CalledProcessError:
-        print("PhantomJS exited: {}".format(p.returncode))
-        return p.returncode
-    else:
-        # print("PhantomJS exited: 0")
-        return 0
-
-
-def parse_service_data(data):
-    """Create a map of service objects from the weird JSON we get from the console."""
-    services = defaultdict()
-    for service_url, service_details in data["services"]["_embedded"].items():
-        service = Service(service_url, service_details)
-        services[service.service_name] = service
-    return services
-
-
-def parse_service_action_data(data, services):
-    """Add service actions to the map created by `parse_service_data()`"""
-    for service in data["actions"].keys():
-        for _, action_details in data["actions"][service]["_embedded"].items():
-            action = ServiceAction(services[service], action_details)
-            services[service].actions[action.action_name] = action
-
-
-def gather_data_from_console():
-    """Login to AWS Console and gather data on all AWS Services and Service Actions (Permissions)"""
-    creds = _get_creds()
-    token = _get_signin_token(creds)
-    with tempfile.NamedTemporaryFile() as f:
-        ret_code = call_phantom(token, f.name)
-        service_data = f.read()
-        if ret_code == 0:
-            service_data = json.loads(service_data)
-        else:
-            print(
-                "Phantom process returned non-zero exit code: {ret_code}".format(
-                    ret_code=ret_code
-                )
+    services = []
+    for prefix, body in sorted(reference.items()):
+        services.append(
+            Service(
+                body,
+                docs=documentation.get(prefix),
+                legacy=legacy_by_prefix.get(prefix),
             )
-            print("File contents:\n{service_data}".format(service_data=service_data))
-            raise Exception(
-                "Phantom returned non-zero exit code: {ret_code}".format(
-                    ret_code=ret_code
-                )
-            )
-    return service_data
+        )
 
-
-def process_data(service_data):
-    """Build a map of services and permissions and format it nicely."""
-    services = parse_service_data(service_data)
-    parse_service_action_data(service_data, services)
+    # data.json is keyed by display name. AWS currently keeps those unique,
+    # but disambiguate rather than silently dropping a service if that changes.
+    seen = dict()
+    for service in services:
+        seen.setdefault(service.display_name, []).append(service)
 
     output = dict()
-    for _, service in services.items():
-        output[service.display_name] = service.toJSON()
+    for display_name, matches in seen.items():
+        if len(matches) == 1:
+            output[display_name] = matches[0].toJSON()
+            continue
+        logger.warning(
+            "Display name %r is shared by %s",
+            display_name,
+            [service.service_name for service in matches],
+        )
+        for service in matches:
+            key = "{} ({})".format(display_name, service.service_name)
+            output[key] = service.toJSON()
 
     return output
+
+
+def _action_set(service_data):
+    return {
+        "{}:{}".format(body["prefix"], action.lower())
+        for body in service_data.values()
+        for action in body["actions"]
+    }
+
+
+def sanity_check(service_data, deployed_data):
+    """Raise if the newly built data looks structurally wrong."""
+    if len(service_data) < MIN_SERVICES:
+        raise RuntimeError(
+            "Only {} services were built, expected at least {}".format(
+                len(service_data), MIN_SERVICES
+            )
+        )
+
+    deployed_actions = _action_set(deployed_data)
+    lost = deployed_actions - _action_set(service_data)
+    if deployed_actions and len(lost) / len(deployed_actions) > MAX_ACTION_LOSS_RATIO:
+        raise RuntimeError(
+            "{} of {} deployed actions are missing from the new data "
+            "({:.1%}), which is more than the {:.0%} we tolerate".format(
+                len(lost),
+                len(deployed_actions),
+                len(lost) / len(deployed_actions),
+                MAX_ACTION_LOSS_RATIO,
+            )
+        )
 
 
 def _print_updated_actions(service, actions, verb):
@@ -155,13 +114,12 @@ def _print_updated_actions(service, actions, verb):
         print("")
 
 
-def updates_available(service_data):
-    """
-    Using our version of policyuniverse, determine if there are significant updates to the service data.
-    Should also do some sanity checking so we don't send a PR that removes all services or something crazy.
-    """
-    from policyuniverse import service_data as deployed_data
+def updates_available(service_data, deployed_data):
+    """Summarise the difference against the data we currently ship.
 
+    The output becomes the body of the automated pull request, so it is
+    written for a human reviewer.
+    """
     if deployed_data == service_data:
         print("No changes whatsoever.")
         return False
@@ -178,7 +136,7 @@ def updates_available(service_data):
 
     # Now lets look at the actions under each service
     actions_modified = False
-    for service in services_in_both:
+    for service in sorted(services_in_both):
         service_body = service_data[service]
 
         old_actions = set(deployed_data[service].get("actions").keys())
@@ -193,20 +151,7 @@ def updates_available(service_data):
         if actions_added or actions_removed:
             actions_modified = True
 
-    # Sanity Check
-    if len(services_removed) > 20:
-        print(
-            "There were {services_removed} services removed. Too many for a PR".format(
-                services_removed=len(services_removed)
-            )
-        )
-        return False
-
-    if services_added or services_removed:
-        return True
-
-    # Don't return inside the loop because we want to print out all the changes.
-    if actions_modified:
+    if services_added or services_removed or actions_modified:
         return True
 
     # This could be a category or a doc change or a regex change as well.
@@ -216,22 +161,52 @@ def updates_available(service_data):
     return True
 
 
-def main():
+def gather_data(skip_docs=False):
+    """Fetch both public sources."""
+    reference = aws_service_reference.fetch_all()
+    logger.info("Fetched %d services from the Service Reference API", len(reference))
+
+    if skip_docs:
+        logger.info("Skipping the documentation scrape")
+        return reference, dict()
+
+    documentation = aws_docs_reference.fetch_all()
+    logger.info("Scraped documentation for %d services", len(documentation))
+    return reference, documentation
+
+
+def main(argv=None):
     """Gather Data, Parse Data, Format Data, Save to disk."""
-    service_data = gather_data_from_console()
-    service_data = process_data(service_data)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--skip-docs",
+        action="store_true",
+        help="Skip the documentation scrape and carry forward the descriptions "
+        "and doc links already in data.json.",
+    )
+    parser.add_argument(
+        "--output", default=OUTPUT_FILE, help="Where to write the generated data."
+    )
+    args = parser.parse_args(argv)
 
-    # For local dev on the PR logic:
-    # with open('output_formatted.json') as infile:
-    #     service_data = json.load(infile)
+    # Logs go to stderr so that stdout stays a clean pull request body.
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(levelname)s %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
 
-    updates_available(service_data)
+    from policyuniverse import service_data as deployed_data
 
-    with open("output_formatted.json", "w") as outfile:
+    reference, documentation = gather_data(skip_docs=args.skip_docs)
+    service_data = build_service_data(reference, documentation, deployed_data)
+
+    sanity_check(service_data, deployed_data)
+    updates_available(service_data, deployed_data)
+
+    with open(args.output, "w") as outfile:
         json.dump(service_data, outfile, indent=2, sort_keys=True)
         outfile.write("\n")
-
-    # print(json.dumps(service_data, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":
