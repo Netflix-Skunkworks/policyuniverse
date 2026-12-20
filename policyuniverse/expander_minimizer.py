@@ -19,6 +19,7 @@
 .. moduleauthor::  Patrick Kelley <<patrickbarrettkelley@gmail.com> @patrickbkelley
 
 """
+
 from __future__ import print_function
 
 import copy
@@ -50,7 +51,7 @@ def _get_prefixes_for_action(action):
     :param action: iam:cat
     :return: [ "iam:", "iam:c", "iam:ca", "iam:cat" ]
     """
-    (technology, permission) = action.split(":")
+    technology, permission = action.split(":")
     retval = ["{}:".format(technology)]
     phrase = ""
     for char in permission:

@@ -19,6 +19,7 @@
 .. moduleauthor::  Mike Grima <mgrima@netflix.com>
 
 """
+
 import unittest
 
 from policyuniverse import logger

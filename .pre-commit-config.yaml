@@ -2,7 +2,7 @@ default_language_version:
     python: python3
 repos:
 -   repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.2.0  # Use the ref you want to point at
+    rev: v6.0.0  # Use the ref you want to point at
     hooks:
     -   id: trailing-whitespace
     -   id: check-ast
@@ -11,24 +11,26 @@ repos:
     -   id: pretty-format-json
         args: ["--autofix"]
 
--   repo: https://github.com/pre-commit/mirrors-autopep8
-    rev: v1.6.0
+# pre-commit/mirrors-autopep8 is archived; autopep8 publishes its own hook.
+-   repo: https://github.com/hhatto/autopep8
+    rev: v2.3.2
     hooks:
         -   id: autopep8
 
 -   repo: https://github.com/pycqa/flake8
-    rev: 4.0.0
+    rev: 7.5.0
     hooks:
     -   id: flake8
         args: ["--exclude", "venv/,.tox/,.eggs/"]
 
--   repo: https://github.com/pre-commit/mirrors-isort
-    rev: 'v5.10.1'
+# pre-commit/mirrors-isort is archived; isort publishes its own hook.
+-   repo: https://github.com/PyCQA/isort
+    rev: '9.0.2'
     hooks:
       - id: isort
         args: ["--profile", "black"]
 
--   repo: https://github.com/ambv/black
-    rev: 22.3.0
+-   repo: https://github.com/psf/black
+    rev: 26.12.0
     hooks:
     - id: black
